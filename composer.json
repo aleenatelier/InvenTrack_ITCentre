@@ -1,0 +1,10 @@
+{
+  "name": "itcentre/inventrack",
+  "description": "InvenTrack - Sistem Peminjaman Aset & Barang IT Centre (PHP, HTML, CSS, MongoDB)",
+  "type": "project",
+  "require": {
+    "php": ">=8.2",
+    "ext-mongodb": "*",
+    "mongodb/mongodb": "^2.5"
+  }
+}
