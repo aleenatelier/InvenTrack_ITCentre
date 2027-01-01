@@ -14,26 +14,54 @@ $itemsCol = $db->selectCollection('items');
 $error = '';
 $editItem = null;
 
-// Tangani Create, Update, Delete
+// Tab View Mode: 'active' (Barang Aktif) atau 'trash' (Tempat Sampah) 🗑️
+$viewMode = trim((string) ($_GET['view'] ?? 'active'));
+if (!in_array($viewMode, ['active', 'trash'], true)) {
+    $viewMode = 'active';
+}
+
+// Tangani POST (Create, Update, Soft Delete, Restore, Force Delete)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrfToken($_POST['csrf_token'] ?? null)) {
         setFlash('danger', 'Token keamanan tidak valid.');
-        header('Location: ' . baseUrl('admin/items.php'));
+        header('Location: ' . baseUrl('admin/items.php?view=' . $viewMode));
         exit;
     }
 
     $action = (string) ($_POST['action'] ?? '');
+    $oid = parseObjectId($_POST['item_id'] ?? null);
 
-    if ($action === 'delete') {
-        $oid = parseObjectId($_POST['item_id'] ?? null);
-        if ($oid) {
-            $itemsCol->deleteOne(['_id' => $oid]);
-            setFlash('success', 'Barang berhasil dihapus dari inventaris.');
-        }
-        header('Location: ' . baseUrl('admin/items.php'));
+    // SOFT DELETE (Pindahkan ke Tempat Sampah) 
+    if ($action === 'soft_delete' && $oid) {
+        $itemsCol->updateOne(
+            ['_id' => $oid],
+            ['$set' => ['deleted_at' => new MongoDB\BSON\UTCDateTime()]]
+        );
+        setFlash('warning', 'Barang dipindahkan ke Tempat Sampah (Recycle Bin).');
+        header('Location: ' . baseUrl('admin/items.php?view=active'));
         exit;
     }
 
+    // RESTORE (Pulihkan dari Tempat Sampah) 
+    if ($action === 'restore' && $oid) {
+        $itemsCol->updateOne(
+            ['_id' => $oid],
+            ['$unset' => ['deleted_at' => '']]
+        );
+        setFlash('success', 'Barang berhasil dipulihkan ke daftar aktif.');
+        header('Location: ' . baseUrl('admin/items.php?view=trash'));
+        exit;
+    }
+
+    // FORCE DELETE (Hapus Permanen dari MongoDB)
+    if ($action === 'force_delete' && $oid) {
+        $itemsCol->deleteOne(['_id' => $oid]);
+        setFlash('danger', 'Barang telah dihapus permanen dari sistem.');
+        header('Location: ' . baseUrl('admin/items.php?view=trash'));
+        exit;
+    }
+
+    // CREATE & UPDATE 
     if ($action === 'create' || $action === 'update') {
         $kode = strtoupper(trim((string) ($_POST['kode_barang'] ?? '')));
         $nama = trim((string) ($_POST['nama'] ?? ''));
@@ -44,17 +72,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stokRusak = max(0, (int) ($_POST['stok_rusak'] ?? 0));
         $stokPerbaikan = max(0, (int) ($_POST['stok_perbaikan'] ?? 0));
         $isElektronik = isset($_POST['is_elektronik']) && $_POST['is_elektronik'] === '1';
-        $harga = max(0, (int) ($_POST['harga'] ?? 0)); // 💰 Membaca Input Harga
+        $harga = max(0, (int) ($_POST['harga'] ?? 0));
 
         if (!in_array($kategori, getCategories(), true)) {
             $kategori = 'Lainnya';
         }
 
-        // Olah Unggahan Foto Barang 🖼️
+        // Unggahan Foto
         $gambarName = '';
-        if ($action === 'update') {
-            $existingId = parseObjectId($_POST['item_id'] ?? null);
-            $existingItem = $existingId ? $itemsCol->findOne(['_id' => $existingId]) : null;
+        if ($action === 'update' && $oid) {
+            $existingItem = $itemsCol->findOne(['_id' => $oid]);
             $gambarName = (string) ($existingItem['gambar'] ?? '');
         }
 
@@ -85,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'kode_barang' => $kode,
                 'nama' => $nama,
                 'kategori' => $kategori,
-                'harga' => $harga, // 🗄️ Disimpan ke MongoDB
+                'harga' => $harga,
                 'deskripsi' => $deskripsi,
                 'stok_total' => $stokTotal,
                 'stok_tersedia' => $stokTersedia,
@@ -104,11 +131,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $payload['created_at'] = new MongoDB\BSON\UTCDateTime();
                     $itemsCol->insertOne($payload);
                     setFlash('success', 'Barang baru "' . $nama . '" berhasil ditambahkan.');
-                    header('Location: ' . baseUrl('admin/items.php'));
+                    header('Location: ' . baseUrl('admin/items.php?view=active'));
                     exit;
                 }
             } else {
-                $oid = parseObjectId($_POST['item_id'] ?? null);
                 if (!$oid) {
                     $error = 'ID barang tidak valid.';
                 } else {
@@ -118,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $itemsCol->updateOne(['_id' => $oid], ['$set' => $payload]);
                         setFlash('success', 'Data barang "' . $nama . '" berhasil diperbarui.');
-                        header('Location: ' . baseUrl('admin/items.php'));
+                        header('Location: ' . baseUrl('admin/items.php?view=active'));
                         exit;
                     }
                 }
@@ -135,21 +161,32 @@ if (!empty($_GET['edit'])) {
     }
 }
 
-// Pencarian
-$search = trim((string) ($_GET['q'] ?? ''));
+// Filter Dasar: Tampilkan berdasarkan status Soft Delete (Aktif vs Tempat Sampah) 🔍
 $filter = [];
+if ($viewMode === 'trash') {
+    $filter['deleted_at'] = ['$ne' => null];
+} else {
+    $filter['deleted_at'] = null; // Menampilkan barang aktif (deleted_at null / tidak ada)
+}
+
+// Filter Pencarian tambahan
+$search = trim((string) ($_GET['q'] ?? ''));
 if ($search !== '') {
     $regex = new MongoDB\BSON\Regex(preg_quote($search, '/'), 'i');
-    $filter['$or'] = [
-        ['nama' => $regex],
-        ['kode_barang' => $regex],
-        ['kategori' => $regex],
-        ['deskripsi' => $regex],
+    $filter['$and'] = [
+        ['deleted_at' => $viewMode === 'trash' ? ['$ne' => null] : null],
+        ['$or' => [
+            ['nama' => $regex],
+            ['kode_barang' => $regex],
+            ['kategori' => $regex],
+            ['deskripsi' => $regex],
+        ]]
     ];
 }
+
 $items = $itemsCol->find($filter, ['sort' => ['kategori' => 1, 'nama' => 1]])->toArray();
 
-$pageTitle = 'Kelola Barang (CRUD) — Admin InvenTrack';
+$pageTitle = 'Kelola Barang — Admin InvenTrack';
 $activeNav = 'admin_items';
 $isAdminArea = true;
 require_once __DIR__ . '/../includes/header.php';
@@ -158,11 +195,12 @@ require_once __DIR__ . '/../includes/header.php';
 <section class="page-header">
     <div class="container" style="display:flex; justify-content:space-between; align-items:center;">
         <div>
-            <h1>Kelola Aset &amp; Barang (CRUD)</h1>
-            <p>Tambahkan, ubah kondisi stok (tersedia, rusak, perbaikan), cari, atau hapus inventaris IT Centre.</p>
+            <h1>Kelola Aset dan Barang</h1>
+            <p>Pengelolaan inventaris IT Centre, Barang Baru, dan Tempat Sampah.</p>
         </div>
-        <!-- TOMBOL PEMBUKA FORM FLOATING MODAL 🔘 -->
-        <button type="button" class="btn btn-primary" onclick="openItemModal()">+ Tambah Barang Baru</button>
+        <?php if ($viewMode === 'active'): ?>
+            <button type="button" class="btn btn-primary" onclick="openItemModal()">+ Tambah Barang Baru</button>
+        <?php endif; ?>
     </div>
 </section>
 
@@ -171,21 +209,35 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="alert alert-danger"><?= e($error) ?></div>
     <?php endif; ?>
 
-    <!-- Pencarian & Tabel Aset -->
+    <!-- NAVIGASI BARANG AKTIF dan TEMPAT SAMPAH -->
+    <div class="chip-row" style="margin-bottom: 1.5rem;">
+        <a href="<?= e(baseUrl('admin/items.php?view=active')) ?>" class="chip <?= $viewMode === 'active' ? 'active' : '' ?>">
+            Barang Aktif
+        </a>
+        <a href="<?= e(baseUrl('admin/items.php?view=trash')) ?>" class="chip <?= $viewMode === 'trash' ? 'active' : '' ?>" style="<?= $viewMode === 'trash' ? 'background:var(--status-err-text); color:#fff;' : '' ?>">
+            Tempat Sampah
+        </a>
+    </div>
+
+    <!-- Pencarian & Toolbar -->
     <div class="toolbar">
         <form method="GET" action="<?= e(baseUrl('admin/items.php')) ?>" class="search-form">
+            <input type="hidden" name="view" value="<?= e($viewMode) ?>">
             <div class="search-input-wrap">
                 <?= svgSearch('icon-sm') ?>
                 <input class="form-control" type="search" name="q" value="<?= e($search) ?>" placeholder="Cari kode, nama, atau kategori...">
             </div>
             <button type="submit" class="btn btn-primary btn-sm">Cari</button>
             <?php if ($search !== ''): ?>
-                <a href="<?= e(baseUrl('admin/items.php')) ?>" class="btn btn-secondary btn-sm">Reset</a>
+                <a href="<?= e(baseUrl('admin/items.php?view=' . $viewMode)) ?>" class="btn btn-secondary btn-sm">Reset</a>
             <?php endif; ?>
         </form>
-        <span style="font-size:0.88rem; color:var(--muted-blue);">Total hasil: <strong><?= count($items) ?></strong> barang</span>
+        <span style="font-size:0.88rem; color:var(--muted-blue);">
+            Total <?= $viewMode === 'trash' ? 'di tempat sampah' : 'barang aktif' ?>: <strong><?= count($items) ?></strong>
+        </span>
     </div>
 
+    <!-- TABEL DATA BARANG -->
     <div class="table-wrap">
         <table>
             <thead>
@@ -199,12 +251,16 @@ require_once __DIR__ . '/../includes/header.php';
                     <th>Tersedia</th>
                     <th>Rusak</th>
                     <th>Perbaikan</th>
-                    <th>Aksi</th>
+                    <th style="min-width:180px;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($items)): ?>
-                    <tr><td colspan="10" style="text-align:center; color:var(--muted-blue);">Tidak ada barang ditemukan.</td></tr>
+                    <tr>
+                        <td colspan="10" style="text-align:center; color:var(--muted-blue); padding: 2rem;">
+                            <?= $viewMode === 'trash' ? 'Tempat Sampah kosong.' : 'Tidak ada barang aktif ditemukan.' ?>
+                        </td>
+                    </tr>
                 <?php else: ?>
                     <?php foreach ($items as $it):
                         $idStr = (string) $it['_id'];
@@ -235,13 +291,35 @@ require_once __DIR__ . '/../includes/header.php';
                             <td><?= (int) ($it['stok_perbaikan'] ?? 0) ?></td>
                             <td>
                                 <div class="inline-actions">
-                                    <a href="<?= e(baseUrl('admin/items.php?edit=' . urlencode($idStr))) ?>" class="btn btn-secondary btn-sm">Edit</a>
-                                    <form method="POST" action="<?= e(baseUrl('admin/items.php')) ?>">
-                                        <input type="hidden" name="csrf_token" value="<?= e(getCsrfToken()) ?>">
-                                        <input type="hidden" name="action" value="delete">
-                                        <input type="hidden" name="item_id" value="<?= e($idStr) ?>">
-                                        <button type="submit" class="btn btn-danger-outline btn-sm" onclick="return confirm('Yakin ingin menghapus barang ini?')">Hapus</button>
-                                    </form>
+                                    <?php if ($viewMode === 'active'): ?>
+                                        <!--BARANG AKTIF-->
+                                        <a href="<?= e(baseUrl('admin/items.php?edit=' . urlencode($idStr))) ?>" class="btn btn-secondary btn-sm">Edit</a>
+                                        
+                                        <!-- Form Soft Delete -->
+                                        <form method="POST" action="<?= e(baseUrl('admin/items.php?view=active')) ?>">
+                                            <input type="hidden" name="csrf_token" value="<?= e(getCsrfToken()) ?>">
+                                            <input type="hidden" name="action" value="soft_delete">
+                                            <input type="hidden" name="item_id" value="<?= e($idStr) ?>">
+                                            <button type="submit" class="btn btn-danger-outline btn-sm" onclick="return confirm('Pindahkan barang ini ke Tempat Sampah?')">Hapus</button>
+                                        </form>
+                                    <?php else: ?>
+                                        <!--RECYCLE BIN-->
+                                        <!-- Form Restore -->
+                                        <form method="POST" action="<?= e(baseUrl('admin/items.php?view=trash')) ?>">
+                                            <input type="hidden" name="csrf_token" value="<?= e(getCsrfToken()) ?>">
+                                            <input type="hidden" name="action" value="restore">
+                                            <input type="hidden" name="item_id" value="<?= e($idStr) ?>">
+                                            <button type="submit" class="btn btn-ok btn-sm">Pulihkan</button>
+                                        </form>
+
+                                        <!-- Form Permanent Delete -->
+                                        <form method="POST" action="<?= e(baseUrl('admin/items.php?view=trash')) ?>">
+                                            <input type="hidden" name="csrf_token" value="<?= e(getCsrfToken()) ?>">
+                                            <input type="hidden" name="action" value="force_delete">
+                                            <input type="hidden" name="item_id" value="<?= e($idStr) ?>">
+                                            <button type="submit" class="btn btn-danger-outline btn-sm" onclick="return confirm('PERINGATAN: Barang ini akan dihapus PERMANEN dari database MongoDB! Lanjutkan?')">Hapus Permanen</button>
+                                        </form>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                         </tr>
@@ -252,14 +330,13 @@ require_once __DIR__ . '/../includes/header.php';
     </div>
 </div>
 
-<!-- FORM FLOATING MODAL (POP-UP INPUT & EDIT) 🪟 -->
+<!--FORM POP-UP INPUT & EDIT-->
 <div id="itemModal" style="display:<?= ($editItem || $error !== '') ? 'flex' : 'none' ?>; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
     <div style="background:#fff; border-radius:12px; padding:1.5rem; max-width:650px; width:92%; max-height:90vh; overflow-y:auto; box-shadow:0 10px 25px rgba(0,0,0,0.2);">
         <h2 style="margin-top:0; font-size:1.2rem; color:#1e293b;">
             <?= $editItem ? 'Edit Barang: ' . e($editItem['nama'] ?? '') : 'Tambah Barang Baru' ?>
         </h2>
 
-        <!-- enctype="multipart/form-data" WAJIB UNTUK UPLOAD FILE FOTO 🖼️ -->
         <form method="POST" action="<?= e(baseUrl('admin/items.php')) ?>" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?= e(getCsrfToken()) ?>">
             <input type="hidden" name="action" value="<?= $editItem ? 'update' : 'create' ?>">
@@ -290,7 +367,6 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
             </div>
 
-            <!-- INPUT HARGA BARANG & UPLOAD FOTO 💰📷 -->
             <div class="grid-2" style="margin-top:0.5rem;">
                 <div class="form-group">
                     <label class="form-label" for="harga">Harga Unit Barang (Rp)</label>
@@ -335,6 +411,12 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
             </div>
 
+            <div class="form-group">
+                <label class="checkbox-card" style="max-width:100%;">
+                    <input type="checkbox" name="is_elektronik" value="1" <?= !empty($editItem['is_elektronik']) ? 'checked' : '' ?>>
+                    <span>Tandai sebagai <strong>Barang Elektronik</strong> (kolom durasi hari tidak berlaku pada form peminjam).</span>
+                </label>
+            </div>
 
             <div class="inline-actions" style="justify-content:flex-end; gap:0.5rem; margin-top:1rem;">
                 <button type="button" onclick="closeItemModal()" class="btn btn-secondary">Batal</button>
@@ -354,7 +436,7 @@ function openItemModal() {
 function closeItemModal() {
     document.getElementById('itemModal').style.display = 'none';
     <?php if ($editItem): ?>
-        window.location.href = '<?= e(baseUrl('admin/items.php')) ?>';
+        window.location.href = '<?= e(baseUrl('admin/items.php?view=' . $viewMode)) ?>';
     <?php endif; ?>
 }
 </script>
