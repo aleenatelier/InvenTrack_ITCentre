@@ -90,7 +90,7 @@ $resolveItemImageUrl = static function (mixed $rawGambar, string $kodeBarang = '
     }
 
     foreach ($candidates as $file) {
-        $diskPath = $__inventrackRoot . '/assets/images/' . $file;
+        $diskPath = (is_dir(__DIR__ . '/config') ? __DIR__ : dirname(__DIR__)) . '/assets/images/' . $file;
         if (is_file($diskPath)) {
             $ver = (string) @filemtime($diskPath);
             $url = baseUrl('assets/images/' . $file);
