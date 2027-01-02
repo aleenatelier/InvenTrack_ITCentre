@@ -5,10 +5,11 @@ if (ob_get_level() === 0) {
     ob_start();
 }
 
-require_once __DIR__ . '/config/db.php';
-require_once __DIR__ . '/includes/auth.php';
-require_once __DIR__ . '/includes/functions.php';
-require_once __DIR__ . '/includes/icons.php';
+$__inventrackRoot = is_dir(__DIR__ . '/config') ? __DIR__ : dirname(__DIR__);
+require_once $__inventrackRoot . '/config/db.php';
+require_once $__inventrackRoot . '/includes/auth.php';
+require_once $__inventrackRoot . '/includes/functions.php';
+require_once $__inventrackRoot . '/includes/icons.php';
 
 requireBorrowerLogin();
 
@@ -89,7 +90,7 @@ $resolveItemImageUrl = static function (mixed $rawGambar, string $kodeBarang = '
     }
 
     foreach ($candidates as $file) {
-        $diskPath = __DIR__ . '/assets/images/' . $file;
+        $diskPath = $__inventrackRoot . '/assets/images/' . $file;
         if (is_file($diskPath)) {
             $ver = (string) @filemtime($diskPath);
             $url = baseUrl('assets/images/' . $file);
@@ -393,7 +394,7 @@ foreach ($_SESSION['cart'] as $itemIdStr => $qty) {
 
 $pageTitle = 'Barang Ditawarkan — InvenTrack';
 $activeNav = 'items';
-require_once __DIR__ . '/includes/header.php';
+require_once $__inventrackRoot . '/includes/header.php';
 ?>
 
 <style>
