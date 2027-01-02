@@ -712,7 +712,7 @@ require_once $__inventrackRoot . '/includes/header.php';
 </div>
 
 <?php
-require_once __DIR__ . '/includes/footer.php';
+require_once $__inventrackRoot . '/includes/footer.php';
 if (ob_get_level() > 0) {
     ob_end_flush();
 }
