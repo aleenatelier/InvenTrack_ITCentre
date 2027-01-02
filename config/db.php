@@ -11,20 +11,35 @@ require_once $autoload;
 
 use MongoDB\Client;
 use MongoDB\Database;
+use MongoDB\Driver\Session;
 
 // Konfigurasi koneksi MongoDB (bisa ditimpa lewat environment variable)
 $mongoUri = getenv('MONGODB_URI') ?: 'mongodb://127.0.0.1:27017';
 $mongoDbName = getenv('MONGODB_DB') ?: 'inventrack_ITCentre_db';
+
+function getMongoClient(): Client
+{
+    static $client = null;
+    if ($client === null) {
+        global $mongoUri;
+        $client = new Client($mongoUri);
+    }
+    return $client;
+}
 
 function getDB(): Database
 {
     static $db = null;
     if ($db === null) {
         global $mongoUri, $mongoDbName;
-        $client = new Client($mongoUri);
-        $db = $client->selectDatabase($mongoDbName);
+        $db = getMongoClient()->selectDatabase($mongoDbName);
     }
     return $db;
+}
+
+function startMongoSession(): Session
+{
+    return getMongoClient()->startSession();
 }
 
 // Konfigurasi base URL otomatis agar link konsisten dari root maupun folder /admin
