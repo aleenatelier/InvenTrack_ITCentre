@@ -478,3 +478,65 @@ require_once __DIR__ . '/includes/header.php';
 </script>
 
 <?php require_once __DIR__ . '/includes/footer.php'; ?>
+<script id="it-summary-countup">
+(() => {
+  if (window.__itSummaryCountUpBound) return;
+  window.__itSummaryCountUpBound = true;
+
+  function animateNumber(el, target, duration) {
+    const start = 0;
+    const t0 = performance.now();
+    el.textContent = '0';
+
+    function step(now) {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const current = Math.round(start + (target - start) * eased);
+      el.textContent = current.toLocaleString('id-ID');
+      if (p < 1) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = target.toLocaleString('id-ID');
+      }
+    }
+    requestAnimationFrame(step);
+  }
+
+  function runCountUps() {
+    const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span'));
+    const targets = headings.filter(el =>
+      el.children.length === 0 &&
+      /Ringkasan Inventaris|Ringkasan Status Peminjaman/i.test(el.textContent || '')
+    );
+
+    targets.forEach(titleEl => {
+      const box = titleEl.closest('section, article, .card, [class*="panel"], [class*="box"]') || titleEl.parentElement?.parentElement;
+      if (!box) return;
+
+      const cards = Array.from(box.querySelectorAll('.nt-dash-card, [class*="stat"], [class*="metric"]'));
+      const pool = cards.length ? cards : Array.from(box.querySelectorAll('div')).filter(d => {
+        const kids = Array.from(d.children).filter(c => c.tagName === 'DIV');
+        return kids.length === 4;
+      }).flatMap(g => Array.from(g.children));
+
+      pool.forEach((card, idx) => {
+        const numEl = card.querySelector('.nt-dash-num') || card.firstElementChild;
+        if (!numEl) return;
+        const raw = (numEl.dataset.rawCount ?? numEl.textContent ?? '').trim();
+        if (/^\d{1,3}(?:[.,]\d{3})*$/.test(raw)) {
+          const val = parseInt(raw.replace(/[.,]/g, ''), 10);
+          if (!Number.isNaN(val)) {
+            numEl.dataset.rawCount = String(val);
+            setTimeout(() => animateNumber(numEl, val, 680), idx * 90);
+          }
+        }
+      });
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', runCountUps, { once: true });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) runCountUps();
+  });
+})();
+</script>

@@ -1,6 +1,56 @@
 <?php
-
 declare(strict_types=1);
+
+if (!function_exists('ntScalarText')) {
+    function ntScalarText(mixed $val, string $fallback = '-'): string {
+        if ($val === null) {
+            return $fallback;
+        }
+        if (is_scalar($val) || $val instanceof \Stringable) {
+            $str = trim((string) $val);
+            return $str !== '' ? $str : $fallback;
+        }
+        if ($val instanceof \MongoDB\Model\BSONArray || $val instanceof \MongoDB\Model\BSONDocument) {
+            $val = $val->getArrayCopy();
+        }
+        if ($val instanceof \stdClass) {
+            $val = (array) $val;
+        }
+        if (is_array($val)) {
+            $parts = [];
+            foreach ($val as $entry) {
+                if (is_array($entry) || $entry instanceof \Traversable || $entry instanceof \stdClass) {
+                    $arr = $entry instanceof \Traversable ? iterator_to_array($entry) : (array) $entry;
+                    $name = $arr['nama'] ?? $arr['nama_barang'] ?? $arr['kode_barang'] ?? null;
+                    $qty  = $arr['jumlah'] ?? $arr['qty'] ?? null;
+                    if ($name !== null) {
+                        $parts[] = (string) $name . ($qty ? ' (' . (int) $qty . ')' : '');
+                        continue;
+                    }
+                }
+                $txt = ntScalarText($entry, '');
+                if ($txt !== '') {
+                    $parts[] = $txt;
+                }
+            }
+            return !empty($parts) ? implode(', ', $parts) : $fallback;
+        }
+        return $fallback;
+    }
+}
+if (!function_exists('ntCleanStatusLabel')) {
+    function ntCleanStatusLabel(mixed $val): string {
+        $txt = ntScalarText($val, 'Menunggu Konfirmasi');
+        $txt = preg_replace('/,\s*badge-[a-z0-9_-]+/i', '', $txt) ?? $txt;
+        return trim($txt);
+    }
+}
+
+if (!function_exists('ntE')) {
+    function ntE(mixed $val, string $fallback = '-'): string {
+        return e(ntScalarText($val, $fallback));
+    }
+}
 
 if (ob_get_level() === 0) {
     ob_start();
@@ -411,15 +461,15 @@ require_once __DIR__ . '/includes/header.php';
                     <div>
                         <span class="nt-pulse-eyebrow">Pemberitahuan Terakhir</span>
                         <h3 class="nt-pulse-title">
-                            <?= e($latestLoan['barang']) ?> — untuk <?= e($latestLoan['keperluan']) ?>
+                            <?= ntE($latestLoan['barang']) ?> — untuk <?= ntE($latestLoan['keperluan']) ?>
                         </h3>
                         <p class="nt-pulse-sub">
-                            Kode <strong><?= e($latestLoan['kode']) ?></strong> &middot; Tanggal butuh <?= e($latestLoan['tgl_butuh']) ?> &middot; Jaminan <?= e($latestLoan['jaminan']) ?>
+                            Kode <strong><?= ntE($latestLoan['kode']) ?></strong> &middot; Tanggal butuh <?= ntE($latestLoan['tgl_butuh']) ?> &middot; Jaminan <?= ntE($latestLoan['jaminan']) ?>
                         </p>
                     </div>
                 </div>
-                <span class="nt-pill nt-pill-<?= e($latestLoan['tone']) ?>">
-                    <?= e($latestLoan['status_label']) ?>
+                <span class="nt-pill nt-pill-<?= ntE($latestLoan['tone']) ?>">
+                    <?= ntE($latestLoan['status_label']) ?>
                 </span>
             </div>
         <?php endif; ?>
@@ -448,10 +498,10 @@ require_once __DIR__ . '/includes/header.php';
                         ?>
                             <div style="padding:0.85rem 1rem; border-radius:14px; border:1px solid <?= $unread ? 'rgba(56,189,248,0.45)' : 'rgba(148,163,184,0.2)' ?>; background:<?= $unread ? 'rgba(56,189,248,0.08)' : 'rgba(15,23,42,0.45)' ?>;">
                                 <div style="display:flex; justify-content:space-between; gap:0.5rem; margin-bottom:0.25rem;">
-                                    <strong><?= e($judul) ?></strong>
-                                    <span style="font-size:0.78rem; color:var(--muted-blue);"><?= e($tgl) ?></span>
+                                    <strong><?= ntE($judul) ?></strong>
+                                    <span style="font-size:0.78rem; color:var(--muted-blue);"><?= ntE($tgl) ?></span>
                                 </div>
-                                <p style="margin:0; font-size:0.88rem; color:var(--muted-blue);"><?= e($pesan) ?></p>
+                                <p style="margin:0; font-size:0.88rem; color:var(--muted-blue);"><?= ntE($pesan) ?></p>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -520,24 +570,24 @@ require_once __DIR__ . '/includes/header.php';
                                 $dupeTotal = $dupeGroups[$fp] ?? 1;
                             ?>
                                 <tr data-dupe-row="<?= $isDupeRow ? '1' : '0' ?>">
-                                    <td><span class="nt-code-pill"><?= e($row['kode']) ?></span></td>
+                                    <td><span class="nt-code-pill"><?= ntE($row['kode']) ?></span></td>
                                     <td>
-                                        <strong><?= e($row['barang']) ?></strong>
+                                        <strong><?= ntE($row['barang']) ?></strong>
                                         <?php if (!$isDupeRow && $dupeTotal > 1): ?>
                                             <span class="nt-dupe-tag">&times;<?= (int) $dupeTotal ?> pengajuan</span>
                                         <?php endif; ?>
                                     </td>
-                                    <td><?= e($row['keperluan']) ?></td>
+                                    <td><?= ntE($row['keperluan']) ?></td>
                                     <td>
-                                        <?= e($row['tgl_butuh']) ?>
+                                        <?= ntE($row['tgl_butuh']) ?>
                                         <?php if ($row['tgl_tenggat'] !== '-'): ?>
                                             <br><small style="color:#94a3b8;">Tenggat: <?= e($row['tgl_tenggat']) ?></small>
                                         <?php endif; ?>
                                     </td>
-                                    <td><?= e($row['jaminan']) ?></td>
+                                    <td><?= ntE($row['jaminan']) ?></td>
                                     <td>
-                                        <span class="nt-pill nt-pill-<?= e($row['tone']) ?>">
-                                            <?= e($row['status_label']) ?>
+                                        <span class="nt-pill nt-pill-<?= ntE($row['tone']) ?>">
+                                            <?= ntE($row['status_label']) ?>
                                         </span>
                                     </td>
                                     <td><?= e($row['catatan'] !== '' ? $row['catatan'] : '-') ?></td>
@@ -573,3 +623,185 @@ if (ob_get_level() > 0) {
     ob_end_flush();
 }
 ?>
+
+
+<style id="nt-summary-anim">
+@keyframes ntDashRise {
+  0%   { opacity: 0; transform: translateY(14px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ntGlowPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.45), 0 0 10px var(--nt-dot, #38bdf8); }
+  50%      { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0), 0 0 16px var(--nt-dot, #38bdf8); }
+}
+
+.nt-dash-like-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px !important;
+  background: radial-gradient(circle at 85% 0%, rgba(14, 116, 144, 0.28), rgba(7, 15, 30, 0.96) 62%) !important;
+  border: 1px solid rgba(56, 189, 248, 0.22) !important;
+  box-shadow: 0 18px 40px -24px rgba(2, 132, 199, 0.55) !important;
+}
+
+.nt-dash-card {
+  position: relative !important;
+  overflow: hidden !important;
+  border-radius: 16px !important;
+  background: linear-gradient(180deg, rgba(16, 31, 56, 0.96) 0%, rgba(9, 19, 36, 0.98) 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+  padding: 1.15rem 1.25rem !important;
+  animation: ntDashRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.24s ease,
+              box-shadow 0.24s ease !important;
+}
+
+.nt-dash-card::before {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 14px !important;
+  right: 14px !important;
+  height: 3.5px !important;
+  border-radius: 0 0 999px 999px !important;
+  background: var(--nt-accent, #38bdf8) !important;
+  box-shadow: 0 0 16px var(--nt-accent, #38bdf8) !important;
+}
+
+.nt-dash-card:hover {
+  transform: translateY(-4px) !important;
+  border-color: rgba(125, 211, 252, 0.45) !important;
+  box-shadow: 0 16px 32px -14px rgba(14, 165, 233, 0.42) !important;
+}
+
+.nt-dash-num {
+  color: #f8fafc !important;
+  font-size: 1.95rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+  line-height: 1.1 !important;
+  margin-bottom: 0.55rem !important;
+}
+
+.nt-dash-label-row {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 0.5rem !important;
+  color: #cbd5e1 !important;
+  font-size: 0.92rem !important;
+  font-weight: 500 !important;
+}
+
+.nt-dash-dot {
+  width: 9px !important;
+  height: 9px !important;
+  border-radius: 999px !important;
+  flex: 0 0 9px !important;
+  background: var(--nt-accent, #38bdf8) !important;
+  --nt-dot: var(--nt-accent, #38bdf8);
+  animation: ntGlowPulse 2.4s ease-in-out infinite !important;
+}
+</style>
+<script id="nt-summary-enhancer">
+(() => {
+  const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span'));
+  const titleEl = headings.find(el => el.children.length === 0 && /Ringkasan Status Peminjaman/i.test(el.textContent || ''));
+  if (!titleEl) return;
+
+  const box = titleEl.closest('section, article, .card, [class*="panel"], [class*="box"]') || titleEl.parentElement?.parentElement;
+  if (box) box.classList.add('nt-dash-like-box');
+
+  const grid = box ? Array.from(box.querySelectorAll('div')).find(d => {
+    const cards = Array.from(d.children).filter(c => c.tagName === 'DIV');
+    return cards.length === 4 && cards.every(c => /\d/.test(c.textContent || ''));
+  }) : null;
+  if (!grid) return;
+
+  const accents = ['#38bdf8', '#10b981', '#a78bfa', '#f59e0b'];
+  Array.from(grid.children).forEach((card, idx) => {
+    const accent = accents[idx % accents.length];
+    card.style.setProperty('--nt-accent', accent);
+    card.style.animationDelay = (idx * 0.08) + 's';
+    card.classList.add('nt-dash-card');
+
+    if (card.dataset.ntStyled === '1') return;
+    card.dataset.ntStyled = '1';
+
+    const blocks = Array.from(card.children);
+    if (blocks.length >= 2) {
+      blocks[0].classList.add('nt-dash-num');
+      const labelEl = blocks[1];
+      if (!labelEl.querySelector('.nt-dash-dot')) {
+        const dot = document.createElement('span');
+        dot.className = 'nt-dash-dot';
+        labelEl.classList.add('nt-dash-label-row');
+        labelEl.prepend(dot);
+      }
+    }
+  });
+})();
+</script>
+
+<script id="it-summary-countup">
+(() => {
+  if (window.__itSummaryCountUpBound) return;
+  window.__itSummaryCountUpBound = true;
+
+  function animateNumber(el, target, duration) {
+    const start = 0;
+    const t0 = performance.now();
+    el.textContent = '0';
+
+    function step(now) {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      const current = Math.round(start + (target - start) * eased);
+      el.textContent = current.toLocaleString('id-ID');
+      if (p < 1) {
+        requestAnimationFrame(step);
+      } else {
+        el.textContent = target.toLocaleString('id-ID');
+      }
+    }
+    requestAnimationFrame(step);
+  }
+
+  function runCountUps() {
+    const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span'));
+    const targets = headings.filter(el =>
+      el.children.length === 0 &&
+      /Ringkasan Inventaris|Ringkasan Status Peminjaman/i.test(el.textContent || '')
+    );
+
+    targets.forEach(titleEl => {
+      const box = titleEl.closest('section, article, .card, [class*="panel"], [class*="box"]') || titleEl.parentElement?.parentElement;
+      if (!box) return;
+
+      const cards = Array.from(box.querySelectorAll('.nt-dash-card, [class*="stat"], [class*="metric"]'));
+      const pool = cards.length ? cards : Array.from(box.querySelectorAll('div')).filter(d => {
+        const kids = Array.from(d.children).filter(c => c.tagName === 'DIV');
+        return kids.length === 4;
+      }).flatMap(g => Array.from(g.children));
+
+      pool.forEach((card, idx) => {
+        const numEl = card.querySelector('.nt-dash-num') || card.firstElementChild;
+        if (!numEl) return;
+        const raw = (numEl.dataset.rawCount ?? numEl.textContent ?? '').trim();
+        if (/^\d{1,3}(?:[.,]\d{3})*$/.test(raw)) {
+          const val = parseInt(raw.replace(/[.,]/g, ''), 10);
+          if (!Number.isNaN(val)) {
+            numEl.dataset.rawCount = String(val);
+            setTimeout(() => animateNumber(numEl, val, 680), idx * 90);
+          }
+        }
+      });
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', runCountUps, { once: true });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) runCountUps();
+  });
+})();
+</script>
